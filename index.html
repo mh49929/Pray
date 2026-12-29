@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>شمارنده بدون لمس (پراکسیمیتی / دوربین سلفی)</title>
+<style>
+  :root{--bg:#0f111c;--card:#1a1d2e;--card2:#252940;--accent:#ffb703;--ok:#2ecc71;--bad:#e63946;--text:#f8f9fa;--muted:#9aa3b2}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;min-height:100dvh;background:radial-gradient(circle at top,#1f233a,#0b0d16);color:var(--text);
+       font-family:Tahoma,"Vazirmatn",Arial,sans-serif;padding:14px;display:flex;justify-content:center}
+  .app{width:100%;max-width:460px;display:flex;flex-direction:column;gap:12px}
+  h1{margin:2px 0 4px;text-align:center;font-size:1.45rem;color:var(--accent)}
+  .card{background:var(--card);border-radius:18px;padding:14px;box-shadow:0 8px 24px #0006}
+  .status{font-size:0.84rem;color:var(--muted);text-align:center;line-height:1.55}
+  .badge{display:inline-block;padding:3px 10px;border-radius:99px;font-size:0.78rem;font-weight:bold;margin-bottom:6px}
+  .b-ok{background:#2ecc7126;color:#72efdd}
+  .b-warn{background:#ffb70326;color:#ffd166}
+  .b-bad{background:#e6394626;color:#ff758f}
+  .counter-box{background:var(--card2);border-radius:20px;padding:22px 12px;text-align:center;border:2px solid #ffffff12;transition:border-color .15s,transform .1s}
+  .counter-box.near{border-color:var(--ok);transform:scale(1.015)}
+  .num{font-size:5.2rem;font-weight:bold;line-height:1.05;font-variant-numeric:tabular-nums;color:var(--accent)}
+  .state-lbl{margin-top:8px;font-size:0.95rem;color:var(--muted)}
+  .meter-wrap{margin-top:12px;background:#121422;border-radius:99px;height:10px;overflow:hidden}
+  .meter{height:100%;width:0%;background:linear-gradient(90deg,var(--accent),var(--ok));transition:width .08s}
+  .row{display:flex;gap:8px;margin-top:10px}
+  button{border:0;border-radius:12px;padding:12px 14px;font-family:inherit;font-size:0.95rem;font-weight:bold;cursor:pointer;
+         background:var(--accent);color:#1a1a1a;flex:1;touch-action:manipulation}
+  button:active{transform:scale(.96)}
+  button.ok{background:var(--ok);color:#fff}
+  button.bad{background:var(--bad);color:#fff}
+  button.ghost{background:#ffffff18;color:#fff}
+  button.sm{padding:8px 10px;font-size:0.84rem}
+  .ctrl{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;font-size:0.86rem;color:var(--muted)}
+  input[type=range]{flex:1;accent-color:var(--accent)}
+  video,canvas{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>🖐️ شمارنده بدون لمس</h1>
+
+  <div class="card" style="text-align:center">
+    <div id="modeBadge" class="badge b-warn">آماده شروع</div>
+    <div id="statusText" class="status">
+      دکمه «شروع» را بزنید. ابتدا سنسور مجاورت مرورگر بررسی می‌شود و در صورت نبود دسترسی در کروم، به‌طور خودکار با <b>سنسور نوری دوربین سلفی</b> (آوردن دست روی بالای گوشی) کار می‌کند.
+    </div>
+    <div class="row">
+      <button type="button" class="ok" id="startBtn">▶ شروع شمارش</button>
+      <button type="button" class="ghost hidden" id="stopBtn">⏸ توقف</button>
+    </div>
+  </div>
+
+  <div class="counter-box" id="counterBox">
+    <div class="num" id="countNum">0</div>
+    <div class="state-lbl" id="stateLbl">دست را از روی بالای گوشی رد کنید</div>
+    <div class="meter-wrap"><div class="meter" id="lightMeter"></div></div>
+    <div class="row" style="margin-top:16px">
+      <button type="button" class="ghost sm" id="minusBtn">-۱ دستی</button>
+      <button type="button" class="ghost sm" id="plusBtn">+۱ دستی</button>
+      <button type="button" class="bad sm" id="resetBtn">🔄 صفر کردن</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="ctrl">
+      <span>حساسیت تشخیص دست:</span>
+      <input type="range" id="sensRange" min="15" max="85" value="45">
+      <b id="sensVal" style="color:#fff">45</b>
+    </div>
+    <div class="ctrl">
+      <span>تأخیر ضد لرزش (میلی‌ثانیه):</span>
+      <input type="range" id="coolRange" min="250" max="1500" step="50" value="600">
+      <b id="coolVal" style="color:#fff">600</b>
+    </div>
+    <div class="ctrl">
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#fff">
+        <input type="checkbox" id="soundChk" checked> صدای بوق هنگام شمارش
+      </label>
+      <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#fff">
+        <input type="checkbox" id="vibChk" checked> ویبره کوتاه
+      </label>
+    </div>
+  </div>
+</div>
+
+<video id="camVideo" playsinline muted></video>
+<canvas id="camCanvas" width="32" height="24"></canvas>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  let count = 0;
+  let isNear = false;
+  let lastTrigger = 0;
+  let running = false;
+  let stream = null;
+  let loopId = null;
+  let audioCtx = null;
+
+  function feedback() {
+    if ($("soundChk").checked) {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) {
+          if (!audioCtx) audioCtx = new AC();
+          if (audioCtx.state === "suspended") audioCtx.resume();
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.frequency.value = 920;
+          gain.gain.value = 0.18;
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start();
+          setTimeout(() => { try { osc.stop(); } catch(e){} }, 90);
+        }
+      } catch (e) {}
+    }
+    if ($("vibChk").checked && navigator.vibrate) {
+      try { navigator.vibrate(45); } catch (e) {}
+    }
+  }
+
+  function updateCount(val) {
+    count = Math.max(0, val);
+    $("countNum").textContent = String(count);
+  }
+
+  function onProximityChange(near, levelPct) {
+    if (typeof levelPct === "number") {
+      $("lightMeter").style.width = Math.min(100, Math.max(0, levelPct)) + "%";
+    }
+    const now = Date.now();
+    const cooldown = Number($("coolRange").value) || 600;
+
+    if (near && !isNear) {
+      isNear = true;
+      $("counterBox").classList.add("near");
+      $("stateLbl").textContent = "🟢 دست تشخیص داده شد!";
+      if (now - lastTrigger >= cooldown) {
+        lastTrigger = now;
+        updateCount(count + 1);
+        feedback();
+      }
+    } else if (!near && isNear) {
+      isNear = false;
+      $("counterBox").classList.remove("near");
+      $("stateLbl").textContent = "دست را از روی بالای گوشی رد کنید";
+    }
+  }
+
+  function handleDeviceProximity(e) {
+    if (!running) return;
+    const near = (typeof e.near === "boolean") ? e.near : (e.value <= 2);
+    onProximityChange(near, near ? 100 : 10);
+  }
+
+  async function startCameraOpticalSensor() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("مرورگر اجازه دسترسی به دوربین را نداد. فایل را با HTTPS یا localhost باز کنید.");
+    }
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 64 }, height: { ideal: 48 } },
+      audio: false
+    });
+    const video = $("camVideo");
+    video.srcObject = stream;
+    await video.play();
+
+    const canvas = $("camCanvas");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    $("modeBadge").className = "badge b-ok";
+    $("modeBadge").textContent = "فعال: سنسور نوری دوربین جلو";
+    $("statusText").textContent = "کف دست را از فاصله ۲ تا ۵ سانتی‌متری بالای صفحه (روی دوربین سلفی) رد کنید.";
+
+    const tick = () => {
+      if (!running) return;
+      if (video.readyState >= 2) {
+        ctx.drawImage(video, 0, 0, 32, 24);
+        const data = ctx.getImageData(0, 0, 32, 24).data;
+        let sum = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          sum += (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114);
+        }
+        const avgBrightness = sum / (32 * 24); // 0 (dark) .. 255 (bright)
+        const threshold = Number($("sensRange").value); // higher = triggers easier
+        const darknessPct = Math.round(((255 - avgBrightness) / 255) * 100);
+        const near = avgBrightness < threshold;
+        onProximityChange(near, darknessPct);
+      }
+      loopId = requestAnimationFrame(tick);
+    };
+    loopId = requestAnimationFrame(tick);
+  }
+
+  async function startSensor() {
+    if (running) return;
+    running = true;
+    isNear = false;
+    $("startBtn").classList.add("hidden");
+    $("stopBtn").classList.remove("hidden");
+
+    // 1. Try native browser proximity events if ever exposed
+    let nativeSupported = ("ondeviceproximity" in window) || ("onuserproximity" in window);
+    if (nativeSupported) {
+      window.addEventListener("userproximity", handleDeviceProximity);
+      window.addEventListener("deviceproximity", handleDeviceProximity);
+      $("modeBadge").className = "badge b-ok";
+      $("modeBadge").textContent = "فعال: سنسور مجاورت مستقیم";
+      $("statusText").textContent = "سنسور مجاورت مستقیم فعال شد. دست را نزدیک بالای گوشی ببرید.";
+      return;
+    }
+
+    // 2. Fallback to front camera optical proximity (works on Chrome Android)
+    try {
+      await startCameraOpticalSensor();
+    } catch (err) {
+      running = false;
+      $("startBtn").classList.remove("hidden");
+      $("stopBtn").classList.add("hidden");
+      $("modeBadge").className = "badge b-bad";
+      $("modeBadge").textContent = "خطا در دسترسی";
+      $("statusText").textContent = "مرورگر روی فایل آفلاین (file://) اجازه سنسور/دوربین نداد. برای اجرا روی گوشی، فایل را روی یک لینک HTTPS (مثل GitHub Pages یا Netlify) باز کنید یا از دکمه‌های دستی استفاده کنید.";
+    }
+  }
+
+  function stopSensor() {
+    running = false;
+    isNear = false;
+    $("counterBox").classList.remove("near");
+    $("lightMeter").style.width = "0%";
+    window.removeEventListener("userproximity", handleDeviceProximity);
+    window.removeEventListener("deviceproximity", handleDeviceProximity);
+    if (loopId) { cancelAnimationFrame(loopId); loopId = null; }
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+    $("stopBtn").classList.add("hidden");
+    $("startBtn").classList.remove("hidden");
+    $("modeBadge").className = "badge b-warn";
+    $("modeBadge").textContent = "متوقف شده";
+    $("stateLbl").textContent = "دست را از روی بالای گوشی رد کنید";
+  }
+
+  $("startBtn").addEventListener("click", startSensor);
+  $("stopBtn").addEventListener("click", stopSensor);
+  $("plusBtn").addEventListener("click", () => { updateCount(count + 1); feedback(); });
+  $("minusBtn").addEventListener("click", () => updateCount(count - 1));
+  $("resetBtn").addEventListener("click", () => { updateCount(0); isNear = false; });
+
+  $("sensRange").addEventListener("input", e => { $("sensVal").textContent = e.target.value; });
+  $("coolRange").addEventListener("input", e => { $("coolVal").textContent = e.target.value; });
+})();
+</script>
+</body>
+</html>
